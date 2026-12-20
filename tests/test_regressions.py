@@ -1284,6 +1284,88 @@ def t_lods_strip_what_cannot_be_seen_from_outside():
         assert total <= budget, f"{slot}: the vehicle stays within its triangles ({total} of {budget})"
 
 
+def build_dictionary(name="jbib_000_u"):
+    """A clothing dictionary: one Drawable with a skeleton and one mesh weighted to two bones."""
+    bpy.ops.wm.read_homefile(use_empty=True)
+    bh, sp, shaders = sollumz("tools.blenderhelper"), sollumz("sollumz_properties"), sollumz("ydr.shader_materials")
+    dwd = bh.create_empty_object(sp.SollumType.DRAWABLE_DICTIONARY, name)
+    drawable = bh.create_blender_object(sp.SollumType.DRAWABLE, f"{name}_drawable", bpy.data.armatures.new("skel"))
+    drawable.parent = dwd
+    bpy.context.view_layer.objects.active = drawable
+    bpy.ops.object.mode_set(mode="EDIT")
+    for i, b in enumerate(("root", "spine")):
+        eb = drawable.data.edit_bones.new(b)
+        eb.head, eb.tail = (0, 0, i * 0.1), (0, 0, i * 0.1 + 0.1)
+        if i:
+            eb.parent = drawable.data.edit_bones["root"]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    me = cube(f"{name}_mesh")
+    me.materials.append(shaders.create_shader("ped.sps"))
+    o = bh.create_blender_object(sp.SollumType.DRAWABLE_MODEL, f"{name}_model", me)
+    o.sz_lods.get_lod(sp.LODLevel.HIGH).mesh = me
+    o.parent = drawable
+    for b, w in (("root", 0.25), ("spine", 0.75)):
+        o.vertex_groups.new(name=b).add(range(8), w, "REPLACE")
+    bpy.context.view_layer.update()
+    return dwd, o
+
+
+@test
+def t_crckworkshop_export_writes_a_dictionary_and_keeps_weights():
+    import tempfile
+    import xml.etree.ElementTree as ET
+    from vehicle_hierarchy_tools import compactexport as ce
+    dwd, model = build_dictionary()
+    other = dwd.copy()  # a second dictionary in the scene is not written
+    other.name = "lowr_000_u"
+    bpy.context.collection.objects.link(other)
+    out = tempfile.mkdtemp(prefix="vht_ydd_")
+    bpy.context.view_layer.objects.active = model  # any object inside the dictionary will do
+    assert bpy.ops.vht.export_compact(directory=out, output="BOTH") == {"FINISHED"}
+    assert ce._STEPS[0] is ce.STEPS, "the vehicle grid is back afterwards"
+    written = [os.path.join(r, n) for r, _, names in os.walk(out) for n in names]
+    names = sorted(os.path.basename(p) for p in written if ".ydd" in p)
+    assert names == ["jbib_000_u.ydd", "jbib_000_u.ydd.xml"], names
+    xml = ET.parse(next(p for p in written if p.endswith(".ydd.xml")))
+    rows = next(e.text for e in xml.iter("Data") if e.text and len(e.text.split()) > 100).strip().splitlines()
+    weights = {tuple(sorted(int(x) for x in r.split()[3:7])) for r in rows}
+    assert len(weights) == 1 and sum(next(iter(weights))) == 255 and next(iter(weights))[1] == 0, weights
+
+
+@test
+def t_recompress_keeps_the_contents():
+    import tempfile
+    import zlib
+    from vehicle_hierarchy_tools import compactexport as ce
+    raw = b"".join(b"%d " % (i * i) for i in range(20000))
+    c = zlib.compressobj(1, zlib.DEFLATED, -15)
+    head = b"RSC7" + bytes(range(12))
+    path = os.path.join(tempfile.mkdtemp(prefix="vht_rsc_"), "a.ydd")
+    with open(path, "wb") as f:
+        f.write(head + c.compress(raw) + c.flush())
+    before = os.path.getsize(path)
+    saved = ce.recompress(path)
+    data = open(path, "rb").read()
+    assert saved > 0 and len(data) == before - saved and data[:16] == head and zlib.decompress(data[16:], -15) == raw
+    assert ce.recompress(path) == 0, "nothing left to gain: the file is left alone"
+    for bad in (b"RSC7" + bytes(12) + b"not deflate", data[:-20], b"<xml/>"):
+        with open(path, "wb") as f:
+            f.write(bad)
+        assert ce.recompress(path) == 0 and open(path, "rb").read() == bad, "a file that cannot be read back is left alone"
+
+
+@test
+def t_packed_size_counts_what_the_file_holds():
+    import numpy as np
+    from vehicle_hierarchy_tools import compactexport as ce
+    n = 30000
+    v = np.zeros(n, dtype=np.dtype([("Position", "f4", 3), ("Colour0", "u4", 4)]))
+    v["Position"] = np.random.default_rng(1).random((n, 3))
+    near = np.repeat(np.arange(n), 3).astype(np.uint32)              # 90000 indices: Sollumz splits it, no vertex is on both sides
+    far = np.tile(np.arange(n), 3).astype(np.uint32)                 # same vertices, every split repeats them
+    assert ce.packed_size(v, far) > 1.3 * ce.packed_size(v, near), "vertices repeated by the split are counted"
+
+
 fails = [r for r in results if not r[1]]
 print(f"\n{len(results) - len(fails)}/{len(results)} passed")
 sys.exit(1 if fails else 0)

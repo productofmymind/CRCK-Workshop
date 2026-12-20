@@ -17,6 +17,7 @@ TESTED_VERSIONS = ("2.9",)  # major.minor prefixes verified by the test suite
 
 FRAGMENT = "sollumz_fragment"
 DRAWABLE = "sollumz_drawable"
+DRAWABLE_DICTIONARY = "sollumz_drawable_dictionary"
 DRAWABLE_MODEL = "sollumz_drawable_model"
 BOUND_COMPOSITE = "sollumz_bound_composite"
 SHADER_MATERIAL = "sollumz_material_shader"
@@ -92,10 +93,10 @@ def is_shader_material(mat):
     return mat is not None and sollum_type(mat) == SHADER_MATERIAL
 
 
-def find_fragment(obj):
-    """Walk up from obj to its Sollumz fragment armature."""
+def find_fragment(obj, kind=FRAGMENT):
+    """Walk up from obj to its Sollumz fragment armature (or the parent of another `kind`)."""
     while obj is not None:
-        if sollum_type(obj) == FRAGMENT:
+        if sollum_type(obj) == kind:
             return obj
         obj = obj.parent
     return None

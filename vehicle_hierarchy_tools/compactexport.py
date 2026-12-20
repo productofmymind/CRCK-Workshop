@@ -18,6 +18,11 @@ Second change, the larger one: before merging, normals, tangents, positions and 
 Blender carries noise in its lowest bits, which makes the vertex buffer compress badly; snapped values compress far better, and snapping first also lets
 more corners merge. On the mammoth (3.73 MB with Sollumz alone, 3.43 MB with the merge alone) the result is 2.40 MB, with the same triangles
 and a largest error of 0.0005 per normal component (0.05 degrees), 0.06 mm in position and 0.00012 in UV. Colours and bone weights are not touched.
+
+Drawable dictionaries (.ydd: clothing, props) go through the same merge and ordering. Their normals and tangents use a step of 1/512 (DICTIONARY_STEPS),
+the precision of the 10-bit normals games commonly use; positions and UVs keep the step vehicles have.
+
+Last, `recompress` packs the finished .ydd/.yft again at zlib's strongest setting (Sollumz writes level 6). The unpacked contents are byte for byte the same.
 """
 import contextlib
 import os
@@ -34,8 +39,10 @@ DEFAULT_DECIMALS = 6
 DECIMALS = {}                             # after snapping, equal values are exactly equal; the default 6 decimals only guards against float noise
 STEPS = {"Normal": 1 / 1024, "Tangent": 1 / 1024, "Position": 1 / 8192,
          "TexCoord0": 1 / 4096, "TexCoord1": 1 / 4096, "TexCoord2": 1 / 4096, "TexCoord3": 1 / 4096}  # powers of two, so the low mantissa bits become zeros
+DICTIONARY_STEPS = {**STEPS, "Normal": 1 / 512, "Tangent": 1 / 512}
 STATS = {"stock": 0, "compact": 0}
 _ORIGINAL = [None]  # Sollumz's own dedupe_and_get_indices while patched() is active
+_STEPS = [STEPS]  # the grid in use; patched() sets it
 _ROUND_POSITIONS = [True]  # False while patched() could not confirm that the cloth guard below still matches Sollumz
 
 
@@ -50,9 +57,9 @@ def _unique(vertex_arr, decimals):
 
 
 def snap(vertex_arr):
-    """A copy of the vertex array with the attributes in STEPS rounded to their grid."""
+    """A copy of the vertex array with the attributes in the active steps rounded to their grid."""
     out = vertex_arr.copy()
-    for name, step in STEPS.items():
+    for name, step in _STEPS[0].items():
         if name == "Position" and not _ROUND_POSITIONS[0]:
             continue
         if name in out.dtype.names:
@@ -128,14 +135,30 @@ def fetch_order(vertices, indices):
     return vertices[used], remap[idx].astype(np.uint32)
 
 
+SPLIT = 65535  # indices per geometry: Sollumz's split_vert_buffers starts a new one there, and repeats the vertices both sides use
+
+
+def packed_size(vertices, indices):
+    """Compressed size of the buffers as the file will hold them: colours, weights and bone indices as bytes (Sollumz's arrays have them
+    as 32-bit), and a mesh over SPLIT indices as several geometries with 16-bit indices."""
+    dtype = [(n, np.uint8 if n.startswith(("Colour", "Blend")) else vertices.dtype[n].base, vertices.dtype[n].shape) for n in vertices.dtype.names]
+    total = 0
+    for i in range(0, len(indices), SPLIT):
+        vs, idx = fetch_order(vertices, indices[i:i + SPLIT])
+        rows = np.empty(len(vs), dtype)
+        for n in vs.dtype.names:
+            rows[n] = vs[n]
+        total += len(zlib.compress(rows.tobytes() + idx.astype(np.uint16).tobytes(), 6))
+    return total
+
+
 def cache_order(vertices, indices):
     """Triangles reordered for the vertex cache, then the vertices in order of first use. Same triangles; (vertices, indices)."""
     tri = np.asarray(indices, np.int64).reshape(-1, 3)
     kept = fetch_order(vertices, indices)
     new = fetch_order(vertices, tri[tipsify(indices, len(vertices))].ravel())
     # a mesh that another tool already ordered can lose from reordering: keep the order whose buffers compress smaller
-    packed = lambda vi: len(zlib.compress(np.ascontiguousarray(vi[0]).tobytes() + vi[1].tobytes(), 1))
-    return new if packed(new) < packed(kept) else kept
+    return new if packed_size(*new) < packed_size(*kept) else kept
 
 
 def _is_triangle_geometry():
@@ -186,18 +209,20 @@ def dedupe_and_get_indices(vertex_arr):
 
 
 @contextlib.contextmanager
-def patched():
-    """Sollumz's exporter uses the tolerant merge inside this block."""
+def patched(steps=STEPS):
+    """Sollumz's exporter uses the tolerant merge inside this block, with attributes rounded to `steps`."""
     mod = sz.ydrexport()
     original = mod.dedupe_and_get_indices
     mod.dedupe_and_get_indices = dedupe_and_get_indices
     _ORIGINAL[0] = original
+    _STEPS[0] = steps
     _ROUND_POSITIONS[0] = cloth_guard_matches_sollumz()
     try:
         yield
     finally:
         mod.dedupe_and_get_indices = original
         _ORIGINAL[0] = None
+        _STEPS[0] = STEPS
         _ROUND_POSITIONS[0] = True
 
 
@@ -218,22 +243,57 @@ def export_kwargs(fmt):
     return kw
 
 
-EXTENSIONS = {"NATIVE": (".yft",), "CWXML": (".yft.xml",), "BOTH": (".yft", ".yft.xml")}
+EXTENSIONS = {"NATIVE": ("",), "CWXML": (".xml",), "BOTH": ("", ".xml")}
 
 
-def check_written(files, fmt):
+def recompress(path):
+    """Pack a resource file (RSC7: a 16-byte header, then raw deflate) again at zlib's strongest level. The unpacked contents and the header
+    stay the same; the file is replaced only when the result is smaller and unpacks to the same bytes. Returns the bytes saved."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:4] != b"RSC7":
+        return 0
+    d = zlib.decompressobj(-15)
+    try:
+        raw = d.decompress(data[16:])
+    except zlib.error:
+        return 0
+    if not d.eof or d.unused_data:
+        return 0
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    out = data[:16] + c.compress(raw) + c.flush()
+    if len(out) >= len(data) or zlib.decompress(out[16:], -15) != raw:
+        return 0
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(out)
+        os.replace(tmp, path)  # the finished export stays in place if this fails
+    except OSError:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        return 0
+    return len(data) - len(out)
+
+
+def check_written(files, fmt, ext=".yft"):
     """Raise when Sollumz did not write what `fmt` asks for. Sollumz reports its own problems in the Info log and still returns normally,
     so an export that wrote nothing would otherwise look like a success."""
     names = [n.lower() for n, _ in files]
-    missing = [e for e in EXTENSIONS[fmt] if not any(n.endswith(e) for n in names)]
+    missing = [e for e in (ext + x for x in EXTENSIONS[fmt]) if not any(n.endswith(e) for n in names)]
     if missing:
         raise RuntimeError(f"Sollumz wrote no {' or '.join(missing)} file. Check the Sollumz export settings (formats, 'Limit to Selected') "
                            "and the Info log for what it reported.")
 
 
-def export(context, frag, directory, fmt="NATIVE"):
-    """Export `frag` with Sollumz's exporter and the user's Sollumz export settings, writing `fmt` ("NATIVE", "CWXML" or "BOTH").
+def export(context, root, directory, fmt="NATIVE"):
+    """Export `root` (a Fragment or a Drawable Dictionary) with Sollumz's exporter and the user's Sollumz export settings, writing `fmt` ("NATIVE", "CWXML" or "BOTH").
     Returns ([(file, bytes)], stock vertices, written vertices)."""
+    dictionary = sz.sollum_type(root) == sz.DRAWABLE_DICTIONARY
+    ext = ".ydd" if dictionary else ".yft"
+    kwargs = export_kwargs(fmt)
+    if dictionary:
+        kwargs["limit_to_selected"] = True  # a clothing scene often holds several; write the chosen one
     view = context.view_layer
     prev_active, prev_sel = view.objects.active, [o for o in view.objects if o.select_get()]
     STATS.update(stock=0, compact=0)
@@ -241,12 +301,12 @@ def export(context, frag, directory, fmt="NATIVE"):
     try:
         for o in prev_sel:
             o.select_set(False)
-        frag.select_set(True)
-        view.objects.active = frag
-        with patched():
-            bpy.ops.sollumz.export_assets(directory=directory, **export_kwargs(fmt))
+        root.select_set(True)
+        view.objects.active = root
+        with patched(DICTIONARY_STEPS if dictionary else STEPS):
+            bpy.ops.sollumz.export_assets(directory=directory, **kwargs)
     finally:
-        frag.select_set(False)
+        root.select_set(False)
         for o in prev_sel:
             o.select_set(True)
         view.objects.active = prev_active
@@ -255,8 +315,10 @@ def export(context, frag, directory, fmt="NATIVE"):
         for n in names:
             p = os.path.join(root, n)
             if os.path.getmtime(p) >= started - 1:
+                if n.lower().endswith(ext):
+                    recompress(p)
                 files.append((os.path.relpath(p, directory), os.path.getsize(p)))
-    check_written(files, fmt)
+    check_written(files, fmt, ext)
     return sorted(files), STATS["stock"], STATS["compact"]
 
 

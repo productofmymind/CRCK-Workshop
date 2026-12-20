@@ -118,7 +118,9 @@ The variant is created once and reused. **Add Paint Material** makes a new one f
 
 It runs Sollumz's own exporter with your Sollumz export settings, with one change: normals, tangents, positions and UVs are rounded to a very fine grid (0.05 degrees for normals, 0.06 mm for positions) and vertices that are then equal are merged. Triangles and vertices are then put in the order the GPU's vertex cache likes best, which also makes the file compress better. The set of triangles stays the same. On one test vehicle the file came out 51% smaller than with Sollumz alone (3.73 MB to 1.83 MB). Colours and bone weights are untouched.
 
-Select the vehicle's Fragment first. **Estimate Export Size** (same panel) shows a rough size from a trial export and warns at 256 MiB.
+For clothing, select anything inside the Drawable Dictionary and use **File > Export > CRCK Workshop Export**: it writes that dictionary as a `.ydd` (and/or `.ydd.xml`). Normals and tangents are rounded to 1/512 there (about 0.1 degrees); positions and UVs as above, weights and colours untouched. Embedded textures are not changed, and in many clothing files they are most of the size.
+
+Otherwise select the vehicle's Fragment first. **Estimate Export Size** (same panel) shows a rough size from a trial export and warns at 256 MiB.
 
 ## 8. Tips and troubleshooting
 

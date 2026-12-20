@@ -1397,13 +1397,13 @@ class VHT_OT_estimate_size(bpy.types.Operator):
 class VHT_OT_export_compact(bpy.types.Operator):
     bl_idname = "vht.export_compact"
     bl_label = "CRCK Workshop Export"
-    bl_description = ("Export the vehicle with Sollumz's exporter and your Sollumz export settings, but round normals, tangents, positions and UVs to a very fine "
+    bl_description = ("Export the vehicle or clothing (Drawable Dictionary) with Sollumz's exporter and your Sollumz export settings, but round normals, tangents, positions and UVs to a very fine "
                       "grid and merge equal vertices. Same triangles, same look, a much smaller file")
 
     directory: bpy.props.StringProperty(name="Output directory", subtype="DIR_PATH", options={"HIDDEN"})
     output: EnumProperty(name="Output", default="NATIVE", items=[
-        ("NATIVE", "Native (.yft)", "The game's own binary file, written directly. No XML conversion step needed"),
-        ("CWXML", "XML (.yft.xml)", "A text .yft.xml file instead of the binary .yft"),
+        ("NATIVE", "Native (.yft / .ydd)", "The game's own binary file, written directly. No XML conversion step needed"),
+        ("CWXML", "XML (.yft.xml / .ydd.xml)", "A text .xml file instead of the binary one"),
         ("BOTH", "Both", "Write the native file and the XML")])
 
     def invoke(self, context, event):
@@ -1411,14 +1411,17 @@ class VHT_OT_export_compact(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
     def execute(self, context):
-        v = get_vehicle(self, context)
-        if v is None:
-            return {"CANCELLED"}
+        root = sz.find_fragment(context.active_object, sz.DRAWABLE_DICTIONARY) if sz.status()[0] else None
+        if root is None:
+            v = get_vehicle(self, context)
+            if v is None:
+                return {"CANCELLED"}
+            root = v.frag
         if not self.directory:
             self.report({"ERROR"}, "Choose an output folder.")
             return {"CANCELLED"}
         try:
-            files, stock, compact = compactexport.export(context, v.frag, bpy.path.abspath(self.directory), self.output)
+            files, stock, compact = compactexport.export(context, root, bpy.path.abspath(self.directory), self.output)
         except Exception as e:  # exporter failures are reported, not raised through the UI
             self.report({"ERROR"}, f"Export failed: {e}")
             return {"CANCELLED"}
