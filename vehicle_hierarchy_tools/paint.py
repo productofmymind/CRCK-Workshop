@@ -8,7 +8,6 @@ therefore *materials*: the same shader and textures, differing only in that laye
 A livery is the shader `vehicle_paint3_lvr`: `vehicle_paint3` with its second diffuse sampler (DiffuseSampler2) replaced by a livery
 diffuse (DiffuseSampler3, on the second UV map). It still carries `matDiffuseColor`, so it keeps a paint layer.
 """
-import bpy
 
 from . import analysis, sollumz_bridge as sz, textures
 

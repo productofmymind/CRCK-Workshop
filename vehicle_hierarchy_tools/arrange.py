@@ -7,7 +7,6 @@ What counts as "the right place", and the evidence:
 - Models hang directly under the Drawable, collisions under the Bound Composite, because Sollumz exports nothing else.
 Sibling order is deliberately left alone: vanilla vehicles have no common order (their bone order is each vehicle's own creation order).
 """
-import bpy
 
 from . import analysis, fixes
 

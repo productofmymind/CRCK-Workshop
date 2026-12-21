@@ -4,7 +4,7 @@ measurements behind each choice.
 Levels are Sollumz's: L0 very high (the `_hi` file), L1 high, L2 medium, L3 low, L4 very low. Generation starts from L0 or from L1 and fills the levels
 below it. A slot that already has a mesh is left alone unless asked, objects are never created, and the source meshes are never changed.
 
-Reduction (`reduce_levels`) uses CRCK Workshop' own simplifier (simplify.py): the mesh is welded by position so the pieces a game mesh is split into stay
+Reduction (`reduce_levels`) uses CRCK Workshop's own simplifier (simplify.py): the mesh is welded by position so the pieces a game mesh is split into stay
 joined; UV seams, material borders and open edges are kept as lines; and every level of a part comes from one run. Vertices keep their original
 positions, UVs, colours and bone weights. Blender's Decimate is available as an alternative.
 Shading: the original corner normals are transferred onto the new mesh (nearest point on the source surface, interpolated; the new face normal wins where the

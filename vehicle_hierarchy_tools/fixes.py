@@ -438,10 +438,16 @@ def glass_for_bone(v, bone_name, replace=False, max_tris=0, strong=False):
     glass = [o for o in old if _is_glass_collision(o)]
     if old and not glass:
         return f"{bone_name}: left alone, its collision '{old[0].name}' is not a glass one"
+    for o in glass:  # frees the name for the new one
+        o.name += ".old"
     line = make_glass_collision(v, bone_name, max_tris=max_tris, strong=strong or None)
-    if "bound to the bone" in line:
-        for o in glass:
+    made = "bound to the bone" in line
+    for o in glass:
+        if made:
+            v.bounds.remove(o)  # `v` is used again for the next bone: a removed object in it raises ReferenceError
             bpy.data.objects.remove(o, do_unlink=True)
+        else:
+            o.name = o.name.removesuffix(".old")
     return line
 
 

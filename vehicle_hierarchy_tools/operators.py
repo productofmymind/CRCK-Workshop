@@ -627,7 +627,7 @@ class VHT_OT_tree_lod(bpy.types.Operator):
 class VHT_OT_tree_col(bpy.types.Operator):
     bl_idname = "vht.tree_col"
     bl_label = "Show Collisions"
-    bl_description = "Show or hide every collision . Uses Sollumz's own operators"
+    bl_description = "Show or hide every collision. Uses Sollumz's own operators"
 
     def execute(self, context):
         if context.scene.sollumz_show_collisions:
@@ -1330,7 +1330,7 @@ class VHT_OT_window_collision_selected(bpy.types.Operator):
 class VHT_OT_fill_textures(bpy.types.Operator):
     bl_idname = "vht.fill_textures"
     bl_label = "Fill Empty Textures"
-    bl_description = ("Give every empty sampler of the vehicle's materials the texture name vanilla vehicles use for that shader and sampler "
+    bl_description = ("Give every empty sampler of the vehicle's materials the texture name vanilla vehicles use for that shader and sampler. "
                       "Samplers that hold a texture are untouched. blank and normal_flat_small are generated and "
                       "embedded in the yft. Ctrl+Z undoes it")
     bl_options = {"REGISTER", "UNDO"}
@@ -1405,6 +1405,9 @@ class VHT_OT_export_compact(bpy.types.Operator):
         ("NATIVE", "Native (.yft / .ydd)", "The game's own binary file, written directly. No XML conversion step needed"),
         ("CWXML", "XML (.yft.xml / .ydd.xml)", "A text .xml file instead of the binary one"),
         ("BOTH", "Both", "Write the native file and the XML")])
+    tight: bpy.props.BoolProperty(name="Smallest file (slower)", default=True, description=(
+        "Pack the native file harder: about 1% to 5% smaller with exactly the same contents. Takes about 3 to 20 seconds per file, more for "
+        "very large ones. Turn off for quick test exports"))
 
     def invoke(self, context, event):
         context.window_manager.fileselect_add(self)
@@ -1421,7 +1424,7 @@ class VHT_OT_export_compact(bpy.types.Operator):
             self.report({"ERROR"}, "Choose an output folder.")
             return {"CANCELLED"}
         try:
-            files, stock, compact = compactexport.export(context, root, bpy.path.abspath(self.directory), self.output)
+            files, stock, compact = compactexport.export(context, root, bpy.path.abspath(self.directory), self.output, self.tight)
         except Exception as e:  # exporter failures are reported, not raised through the UI
             self.report({"ERROR"}, f"Export failed: {e}")
             return {"CANCELLED"}

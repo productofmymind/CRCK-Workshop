@@ -120,6 +120,8 @@ It runs Sollumz's own exporter with your Sollumz export settings, with one chang
 
 For clothing, select anything inside the Drawable Dictionary and use **File > Export > CRCK Workshop Export**: it writes that dictionary as a `.ydd` (and/or `.ydd.xml`). Normals and tangents are rounded to 1/512 there (about 0.1 degrees); positions and UVs as above, weights and colours untouched. Embedded textures are not changed, and in many clothing files they are most of the size.
 
+**Smallest file (slower)**, in the same panel and on by default, packs the native file harder: up to about 5% smaller with the same contents, for about 3 to 20 seconds more per file. Turn it off for quick test exports.
+
 Otherwise select the vehicle's Fragment first. **Estimate Export Size** (same panel) shows a rough size from a trial export and warns at 256 MiB.
 
 ## 8. Tips and troubleshooting

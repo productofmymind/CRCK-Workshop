@@ -10,7 +10,6 @@ with a small set of generic textures. The names come from `data/texture_defaults
 """
 import json
 import os
-import re
 import struct
 
 import bpy

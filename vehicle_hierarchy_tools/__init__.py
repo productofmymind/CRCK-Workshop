@@ -10,7 +10,7 @@ bl_info = {
     "author": "George",
     "description": "Vehicle tools for Sollumz: part tree, fixes, LODs, export",
     "blender": (4, 0, 0),
-    "version": (0, 17, 8),
+    "version": (0, 18, 0),
     "category": "Import-Export",
 }
 
@@ -113,7 +113,7 @@ class VHT_State(bpy.types.PropertyGroup):
     lod_start: EnumProperty(name="Start from", items=[("high", "L1 (high)", "Reduce from the existing L1 mesh; the levels below it are filled, L0 is not touched"),
                                                       ("very_high", "L0 (_hi)", "Reduce from the very-high (_hi) mesh; L1 and everything below are filled")],
                             default="high", update=lambda self, ctx: _lod_defaults(self))
-    lod_method: EnumProperty(name="Method", items=[("AUTO", "CRCK Workshop (recommended)", "CRCK Workshop' own simplifier: seams stay joined, materials and UVs kept, "
+    lod_method: EnumProperty(name="Method", items=[("AUTO", "CRCK Workshop (recommended)", "CRCK Workshop's own simplifier: seams stay joined, materials and UVs kept, "
                                                                                      "even triangles; works on every platform"),
                                                    ("BLENDER", "Blender Decimate", "Blender's collapse decimation (can open cracks at UV seams)")],
                              default="AUTO")

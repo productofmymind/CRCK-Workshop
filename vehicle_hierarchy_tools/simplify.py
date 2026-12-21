@@ -1,4 +1,4 @@
-"""CRCK Workshop' mesh simplifier: greedy edge collapse ordered by quadric error (Garland and Heckbert 1997). Pure Python and numpy.
+"""CRCK Workshop's mesh simplifier: greedy edge collapse ordered by quadric error (Garland and Heckbert 1997). Pure Python and numpy.
 
 The mesh is reduced on welded positions, so pieces that a game mesh splits at UV seams, hard edges or materials stay joined (no cracks). Each corner
 has a "wedge": a row of attributes (UVs, colours, bone weights, normal). Collapsing u into v removes u.

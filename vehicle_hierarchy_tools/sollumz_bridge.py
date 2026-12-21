@@ -129,12 +129,15 @@ def export_model_objs(drawable, frag):
     """Drawable Models in the order Sollumz's exporter will process them (ydr.ydrexport.get_model_objs, then
     sort_skinned_models_by_bone). Before Sollumz merges skinned parts and splits by vertex count."""
     ex = _mod("ydr.ydrexport")
+    args = (drawable, True) if "is_frag" in inspect.signature(ex.get_model_objs).parameters else (drawable,)  # is_frag: 2.9.1
     try:
-        models = ex.get_model_objs(drawable)
+        models = ex.get_model_objs(*args)
     except AttributeError:  # an empty material slot stops Sollumz's cloth test: the same list, with that test failing safe
+        is_cloth = _mod("ydr.cloth").is_cloth_mesh_object
+
         def cloth(o):
             try:
-                return ex.is_cloth_mesh_object(o)
+                return is_cloth(o)
             except AttributeError:
                 return False
         models = [o for o in drawable.children

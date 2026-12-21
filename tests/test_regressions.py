@@ -1,6 +1,7 @@
 """Regression tests for bugs found in review. Run inside Blender with Sollumz enabled:
 
     blender -b --python tests/test_regressions.py
+    blender -b --python tests/test_regressions.py -- 1/4    (every 4th test: run 1/4 to 4/4 at the same time to finish sooner)
 
 Exit code 1 on any failure. Each test builds the synthetic vehicle from tests/synthetic.py (no game assets needed).
 """
@@ -25,9 +26,15 @@ from synthetic import build_vehicle, cube, sollumz  # noqa: E402
 
 vht.register()
 results = []
+PART, PARTS = map(int, sys.argv[sys.argv.index("--") + 1].split("/")) if "--" in sys.argv else (1, 1)
+seen_tests = 0
 
 
 def test(fn):
+    global seen_tests
+    seen_tests += 1
+    if seen_tests % PARTS != PART % PARTS:
+        return fn
     try:
         fn()
         results.append((fn.__name__, True))
@@ -1355,6 +1362,31 @@ def t_recompress_keeps_the_contents():
 
 
 @test
+def t_deflate_unpacks_to_the_same_bytes_and_beats_zlib():
+    import zlib
+    import numpy as np
+    from vehicle_hierarchy_tools import deflate
+    rng = np.random.default_rng(3)
+    mesh = np.round(np.cumsum(rng.normal(0, 0.01, (30000, 8)), 0) * 1024).astype(np.float32) / 1024
+    cases = {"mesh": mesh.tobytes(), "noise": rng.bytes(70001), "zeros": bytes(1500000), "one": b"x", "two": b"ab", "run": b"a" * 258 + b"b",
+             "text": b"".join(b"%d " % (i * i) for i in range(20000)), "edge": rng.bytes(2048) * 40 + b"!",
+             "far": rng.bytes(32768) * 2 + rng.bytes(9), "mixed": bytes(600000) + mesh.tobytes()[:300000] + rng.bytes(5000)}
+    part = deflate.PART
+    try:
+        for size in (part, 1 << 19):  # small parts: the seams between them
+            deflate.PART = size
+            for name, raw in cases.items():
+                out = deflate.pack(raw)
+                assert out is not None and zlib.decompress(out, -15) == raw, name
+                if name in ("mesh", "text", "mixed"):
+                    z = zlib.compressobj(9, zlib.DEFLATED, -15)
+                    assert len(out) < len(z.compress(raw) + z.flush()), name
+    finally:
+        deflate.PART = part
+    assert deflate.pack(b"") is None
+
+
+@test
 def t_packed_size_counts_what_the_file_holds():
     import numpy as np
     from vehicle_hierarchy_tools import compactexport as ce
@@ -1364,6 +1396,20 @@ def t_packed_size_counts_what_the_file_holds():
     near = np.repeat(np.arange(n), 3).astype(np.uint32)              # 90000 indices: Sollumz splits it, no vertex is on both sides
     far = np.tile(np.arange(n), 3).astype(np.uint32)                 # same vertices, every split repeats them
     assert ce.packed_size(v, far) > 1.3 * ce.packed_size(v, near), "vertices repeated by the split are counted"
+
+
+@test
+def t_replacing_glass_on_several_bones_keeps_the_names():
+    from vehicle_hierarchy_tools import fixes
+    v = analysis.load(build_vehicle())
+    bones = ("bonnet", "boot")
+    for b in bones:
+        fixes.glass_for_bone(v, b)
+    v = analysis.load(v.frag)
+    old = {o.name for o in v.bounds}
+    lines = [fixes.glass_for_bone(v, b, replace=True) for b in bones]  # the second used to hit the first one's removed collision
+    assert all("bound to the bone" in l for l in lines), lines
+    assert {o.name for o in analysis.load(v.frag).bounds} == old, "same collisions, same names, no .001 and no .old"
 
 
 fails = [r for r in results if not r[1]]

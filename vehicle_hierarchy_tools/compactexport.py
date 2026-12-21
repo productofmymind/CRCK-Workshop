@@ -22,7 +22,7 @@ and a largest error of 0.0005 per normal component (0.05 degrees), 0.06 mm in po
 Drawable dictionaries (.ydd: clothing, props) go through the same merge and ordering. Their normals and tangents use a step of 1/512 (DICTIONARY_STEPS),
 the precision of the 10-bit normals games commonly use; positions and UVs keep the step vehicles have.
 
-Last, `recompress` packs the finished .ydd/.yft again at zlib's strongest setting (Sollumz writes level 6). The unpacked contents are byte for byte the same.
+Last, `recompress` packs the finished files again (Sollumz writes zlib level 6) with deflate.py, which looks for the smallest stream. The unpacked contents are byte for byte the same.
 """
 import contextlib
 import os
@@ -33,7 +33,7 @@ import zlib
 import bpy
 import numpy as np
 
-from . import sollumz_bridge as sz
+from . import deflate, sollumz_bridge as sz
 
 DEFAULT_DECIMALS = 6
 DECIMALS = {}                             # after snapping, equal values are exactly equal; the default 6 decimals only guards against float noise
@@ -243,12 +243,14 @@ def export_kwargs(fmt):
     return kw
 
 
+RESOURCES = (".yft", ".ydd", ".ydr", ".ytd")  # what one Sollumz export can write: the scene's other drawables and split-off HD textures too
+TIGHT_LIMIT = 64 << 20  # unpacked bytes; a larger file would take minutes
 EXTENSIONS = {"NATIVE": ("",), "CWXML": (".xml",), "BOTH": ("", ".xml")}
 
 
-def recompress(path):
-    """Pack a resource file (RSC7: a 16-byte header, then raw deflate) again at zlib's strongest level. The unpacked contents and the header
-    stay the same; the file is replaced only when the result is smaller and unpacks to the same bytes. Returns the bytes saved."""
+def recompress(path, tight=True):
+    """Pack a resource file (RSC7: a 16-byte header, then raw deflate) again at zlib's strongest level and, with `tight`, with the slower
+    packer in deflate.py, whichever is smaller. The unpacked contents and the header stay the same; the file is replaced only when the result is smaller and unpacks to the same bytes. Returns the bytes saved."""
     with open(path, "rb") as f:
         data = f.read()
     if data[:4] != b"RSC7":
@@ -260,8 +262,13 @@ def recompress(path):
         return 0
     if not d.eof or d.unused_data:
         return 0
-    c = zlib.compressobj(9, zlib.DEFLATED, -15)
-    out = data[:16] + c.compress(raw) + c.flush()
+    packed = []
+    for mem in (6, 7, 8):  # which is smallest differs per file, by up to 0.6%; 5 and 9 never won
+        c = zlib.compressobj(9, zlib.DEFLATED, -15, mem)
+        packed.append(c.compress(raw) + c.flush())
+    if tight and len(raw) <= TIGHT_LIMIT:
+        packed.append(deflate.pack(raw) or packed[0])
+    out = data[:16] + min(packed, key=len)
     if len(out) >= len(data) or zlib.decompress(out[16:], -15) != raw:
         return 0
     tmp = path + ".tmp"
@@ -286,8 +293,9 @@ def check_written(files, fmt, ext=".yft"):
                            "and the Info log for what it reported.")
 
 
-def export(context, root, directory, fmt="NATIVE"):
+def export(context, root, directory, fmt="NATIVE", tight=True):
     """Export `root` (a Fragment or a Drawable Dictionary) with Sollumz's exporter and the user's Sollumz export settings, writing `fmt` ("NATIVE", "CWXML" or "BOTH").
+    `tight`: spend seconds per file on the strongest packing (see recompress).
     Returns ([(file, bytes)], stock vertices, written vertices)."""
     dictionary = sz.sollum_type(root) == sz.DRAWABLE_DICTIONARY
     ext = ".ydd" if dictionary else ".yft"
@@ -311,12 +319,12 @@ def export(context, root, directory, fmt="NATIVE"):
             o.select_set(True)
         view.objects.active = prev_active
     files = []
-    for root, _, names in os.walk(directory):
+    for folder, _, names in os.walk(directory):
         for n in names:
-            p = os.path.join(root, n)
+            p = os.path.join(folder, n)
             if os.path.getmtime(p) >= started - 1:
-                if n.lower().endswith(ext):
-                    recompress(p)
+                if n.lower().endswith(RESOURCES):
+                    recompress(p, tight)
                 files.append((os.path.relpath(p, directory), os.path.getsize(p)))
     check_written(files, fmt, ext)
     return sorted(files), STATS["stock"], STATS["compact"]
